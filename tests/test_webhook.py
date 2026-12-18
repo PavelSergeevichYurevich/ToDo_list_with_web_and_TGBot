@@ -188,11 +188,11 @@ def test_disabled_and_missing_secret(monkeypatch):
             assert c.post("/api/guest").is_success and len(tasks(c)) == 8
 
 
-def test_tls():
+def test_cloud_url_strips_driver_options():
     uri = cloud_url(
         "postgresql+asyncpg://example.test/db?sslmode=require&channel_binding=require"
     )
-    assert uri == "postgresql+asyncpg://example.test/db?ssl=verify-full"
+    assert uri == "postgresql+asyncpg://example.test/db"
     with pytest.raises(RuntimeError):
         cloud_url("sqlite+aiosqlite:///demo.db")
 

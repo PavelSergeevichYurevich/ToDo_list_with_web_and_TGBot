@@ -1,4 +1,5 @@
 import os
+import ssl
 from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import event
@@ -17,22 +18,26 @@ for prefix in ("postgres://", "postgresql://"):
 
 
 def cloud_url(value):
-    """Accept Neon's direct URI, enforcing certificate and hostname validation."""
+    """Strip driver-specific options. TLS is supplied separately via connect_args."""
     try:
         url = make_url(value)
         if url.drivername != "postgresql+asyncpg" or not url.host or not url.database:
             raise ValueError
-        return url.set(query={"ssl": "verify-full"}).render_as_string(
-            hide_password=False
-        )
+        return url.set(query={}).render_as_string(hide_password=False)
     except Exception:
         raise RuntimeError("Invalid cloud PostgreSQL configuration") from None
 
 
+CONNECT_ARGS = {}
 if os.getenv("RENDER") == "true" or os.getenv("REQUIRE_DB_TLS") == "1":
     DATABASE_URL = cloud_url(DATABASE_URL)
+    # A string ssl=verify-full makes asyncpg require ~/.postgresql/root.crt.
+    # Python's client context loads system CAs and verifies the peer and host.
+    CONNECT_ARGS["ssl"] = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
 
-engine = create_async_engine(DATABASE_URL, pool_pre_ping=True, hide_parameters=True)
+engine = create_async_engine(
+    DATABASE_URL, connect_args=CONNECT_ARGS, pool_pre_ping=True, hide_parameters=True
+)
 if engine.dialect.name == "sqlite":
 
     @event.listens_for(engine.sync_engine, "connect")

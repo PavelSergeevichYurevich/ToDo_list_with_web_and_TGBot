@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 BASE_DIR = Path(__file__).resolve().parent.parent # Если env.py в backend/migrations/
 sys.path.insert(0, str(BASE_DIR))
 from alembic import context
-from backend.database.database import Base, DATABASE_URL
+from backend.database.database import Base, CONNECT_ARGS, DATABASE_URL
 from backend.models.models import User, Task
 
 target_metadata = Base.metadata
@@ -77,6 +77,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=CONNECT_ARGS,
         hide_parameters=True,
     )
 
