@@ -207,3 +207,31 @@ def test_reissue(client, monkeypatch):
     assert not client.portal.call(service.confirm, first, 456)
     client.post("/api/reset")
     assert not client.portal.call(service.confirm, second, 456)
+
+
+@pytest.mark.parametrize(
+    "zone,expected",
+    [
+        ("UTC", "2026-12-31"),
+        ("Asia/Krasnoyarsk", "2027-01-01"),
+    ],
+)
+def test_local_seed_dates(client, monkeypatch, zone, expected):
+    from datetime import datetime
+
+    monkeypatch.setattr(service, "now", lambda: datetime(2026, 12, 31, 17, 0))
+    client.cookies.clear()
+    client.headers["X-Time-Zone"] = zone
+    for route in ("/api/guest", "/api/reset"):
+        assert client.post(route).is_success
+        assert rows(client)[0]["deadline"] == expected
+        assert (
+            sum(
+                not row["is_completed"] and row["deadline"] < expected
+                for row in rows(client)
+            )
+            == 1
+        )
+    client.headers["X-Time-Zone"] = "../etc/passwd"
+    assert client.post("/api/reset").status_code == 422
+    assert rows(client)[0]["deadline"] == expected

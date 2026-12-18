@@ -29,11 +29,16 @@ const search = $("#query"),
   form = $("form"),
   link = $("#link");
 const dateKey = (d) => d.toLocaleDateString("sv-SE");
+let midnightTimer;
 function render() {
   const now = new Date(),
     today = dateKey(now);
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
+  const midnight = new Date(tomorrow);
+  midnight.setHours(0, 0, 0, 0);
+  clearTimeout(midnightTimer);
+  midnightTimer = setTimeout(render, midnight - now);
   const pretty = now.toLocaleDateString("ru", {
     weekday: "long",
     day: "numeric",
@@ -129,9 +134,13 @@ function clearFilters() {
   render();
 }
 async function api(path, method = "GET", data) {
+  const headers = { "X-TaskSync": "1", "Content-Type": "application/json" };
+  if (path === "/guest" || path === "/reset")
+    headers["X-Time-Zone"] =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const response = await fetch("/api" + path, {
     method,
-    headers: { "X-TaskSync": "1", "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(data),
   });
   const result = await response.json();
@@ -205,7 +214,10 @@ function ask(title, body, action, callback) {
   };
   dialog.showModal();
 }
+let expiryTimer;
 function connection() {
+  clearTimeout(expiryTimer);
+  $("#link a").removeAttribute("href");
   $("#info").textContent = state.linked
     ? "Telegram подключён. Команда /tasks покажет список задач."
     : state.available
@@ -221,7 +233,20 @@ $("#telegram").onclick = () => {
 };
 $("#generate").onclick = () =>
   run(async () => {
-    const result = await api("/link", "POST");
+    const generate = $("#generate");
+    generate.disabled = true;
+    let result;
+    try {
+      result = await api("/link", "POST");
+    } finally {
+      generate.disabled = false;
+    }
+    if (!link.open || state.linked) return;
+    expiryTimer = setTimeout(() => {
+      connection();
+      if (!state.linked)
+        $("#info").textContent = "Срок ссылки истёк. Создайте новую ссылку.";
+    }, result.expires_in * 1000);
     $("#link a").href = result.url;
     $("#generate").hidden = true;
     $("#link a").hidden = false;

@@ -2,6 +2,7 @@ import os
 import re
 from datetime import datetime, time, timedelta
 from secrets import token_urlsafe
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, Request, Response, HTTPException
 from backend.dependencies.dependency import get_db
 from backend.models.models import User
@@ -17,6 +18,16 @@ def configured():
     return bool(re.fullmatch(r"[a-zA-Z0-9_]{2,29}[Bb][Oo][Tt]", BOT))
 
 
+def guest_zone(request: Request):
+    name = request.headers.get("X-Time-Zone", "UTC")
+    if len(name) <= 64 and re.fullmatch(r"[a-zA-Z0-9_+/-]+", name):
+        try:
+            return ZoneInfo(name)
+        except (ValueError, ZoneInfoNotFoundError):
+            pass
+    raise HTTPException(422, "Неизвестный часовой пояс")
+
+
 async def current(request: Request, db=Depends(get_db)):
     return await svc.owner(
         db,
@@ -26,13 +37,15 @@ async def current(request: Request, db=Depends(get_db)):
 
 
 @task_router.post("/guest")
-async def start(request: Request, response: Response, db=Depends(get_db)):
+async def start(
+    request: Request, response: Response, zone=Depends(guest_zone), db=Depends(get_db)
+):
     try:
         await current(request, db)
     except HTTPException as error:
         if error.status_code != 401:
             raise
-        key = await svc.guest(db)
+        key = await svc.guest(db, zone)
         await db.commit()
         response.set_cookie(
             COOKIE,
@@ -101,8 +114,8 @@ async def remove(task_id: int, user=Depends(current), db=Depends(get_db)):
 
 
 @task_router.post("/reset")
-async def reset(user=Depends(current), db=Depends(get_db)):
-    await svc.seed(db, user)
+async def reset(zone=Depends(guest_zone), user=Depends(current), db=Depends(get_db)):
+    await svc.seed(db, user, zone)
     user.link_hash = user.link_until = user.telegram_id = None
     await db.commit()
     return {"ok": True}
@@ -114,6 +127,10 @@ async def link(user=Depends(current), db=Depends(get_db)):
         raise HTTPException(409, "Подключение недоступно")
     code = token_urlsafe(24)
     user.link_hash = svc.digest(code)
-    user.link_until = svc.now() + timedelta(minutes=5)
+    issued = svc.now()
+    user.link_until = min(user.expires, issued + timedelta(minutes=5))
     await db.commit()
-    return {"url": f"https://t.me/{BOT}?start={code}"}
+    return {
+        "url": f"https://t.me/{BOT}?start={code}",
+        "expires_in": (user.link_until - issued).total_seconds(),
+    }

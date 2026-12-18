@@ -42,9 +42,10 @@ async def cleanup():
         await db.commit()
 
 
-async def seed(db, user):
+async def seed(db, user, zone):
     await db.execute(delete(Task).where(Task.user_id == user.id))
-    today = now().replace(hour=0, minute=0, second=0, microsecond=0)
+    local_date = now().replace(tzinfo=timezone.utc).astimezone(zone).date()
+    today = datetime.combine(local_date, datetime.min.time())
     for title, days, done in reversed(
         [
             ("Подготовить коммерческое предложение", 0, False),
@@ -67,7 +68,7 @@ async def seed(db, user):
         )
 
 
-async def guest(db):
+async def guest(db, zone):
     key = token_urlsafe(32)
     user = User(
         username="demo_" + token_urlsafe(20),
@@ -77,7 +78,7 @@ async def guest(db):
     )
     db.add(user)
     await db.flush()
-    await seed(db, user)
+    await seed(db, user, zone)
     return key
 
 
