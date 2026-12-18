@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: tasksync-demo
+    runtime: python
+    plan: free
+    branch: portfolio-demo
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: sh startup.sh
+    healthCheckPath: /live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: DATABASE_URL
+        sync: false
+      - key: TELEGRAM_MODE
+        value: disabled
+      - key: REQUIRE_DB_TLS
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "1"
+      # Add TOKEN, BOT_USERNAME, WEBHOOK_SECRET and PUBLIC_BASE_URL
+      # in the dashboard only after the standalone web check.

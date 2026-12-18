@@ -1,15 +1,17 @@
 import asyncio
+import os
+import logging
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 from backend.database.database import AsyncSessionLocal, engine
-from backend.routes.task import task_router
+from backend.routes import task
 from backend.service import cleanup
 
 
@@ -25,18 +27,34 @@ async def housekeeping():
 @asynccontextmanager
 async def lifespan(app):
     await cleanup()
-    worker = asyncio.create_task(housekeeping())
+    workers = [asyncio.create_task(housekeeping())]
+    hook = None
+    if os.getenv("TELEGRAM_MODE") == "webhook" and task.configured():
+        try:
+            from bot.webhook import Webhook
+
+            hook = Webhook(task.BOT)
+            workers.append(asyncio.create_task(hook.run()))
+        except Exception:
+            logging.getLogger(__name__).error(
+                "Webhook disabled. Check Telegram settings."
+            )
+    app.state.webhook = hook
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            with suppress(asyncio.CancelledError):
+                await worker
+        if hook:
+            await hook.client.session.close()
         await engine.dispose()
 
 
 app = FastAPI(title="TaskSync", lifespan=lifespan, openapi_url=None)
-app.include_router(task_router)
+app.include_router(task.task_router)
 root = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=root / "static"))
 templates = Jinja2Templates(directory=root / "templates")
@@ -50,6 +68,20 @@ async def invalid_input(request, error):
 @app.get("/")
 async def home(request: Request):
     return templates.TemplateResponse(request, "index.html")
+
+
+@app.post("/telegram/webhook")
+async def telegram(request: Request):
+    hook = request.app.state.webhook
+    if not hook:
+        raise HTTPException(503 if os.getenv("TELEGRAM_MODE") == "webhook" else 404)
+    return await hook.receive(request)
+
+
+@app.get("/live")
+async def live():
+    # Render's frequent probes must not prevent Neon from suspending.
+    return {"ok": True}
 
 
 @app.get("/health")

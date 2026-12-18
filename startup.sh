@@ -1,5 +1,5 @@
 #!/bin/sh
-# Azure App Service Linux, Python 3.12. Never fall back to local demo storage.
+# Render Linux, Python 3.12. Never fall back to local demo storage.
 set -eu
 : "${DATABASE_URL:?Configure the dedicated PostgreSQL database}"
 export COOKIE_SECURE=1

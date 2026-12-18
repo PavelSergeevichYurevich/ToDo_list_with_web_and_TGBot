@@ -50,3 +50,15 @@ class Task(Base):
         ForeignKey("user.id", ondelete="CASCADE"), index=True
     )
     user: Mapped["User"] = relationship(back_populates="tasks")
+
+
+class TelegramUpdate(Base):
+    """Receipt stays after delivery. Only pending replies contain encrypted data."""
+
+    __tablename__ = "telegram_update"
+    bot_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    update_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    received: Mapped[datetime]
+    replies: Mapped[Optional[bytes]]
+    due: Mapped[Optional[datetime]] = mapped_column(index=True)
+    attempts: Mapped[int]

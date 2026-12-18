@@ -3,6 +3,7 @@
 import os
 import re
 import logging
+import asyncio
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.storage.redis import RedisStorage
@@ -59,8 +60,8 @@ async def process_start_command(message: Message):
 
 
 @router.callback_query(F.data.startswith("link:"))
-async def connect(callback: CallbackQuery):
-    ok = await service.confirm(callback.data[5:], callback.from_user.id)
+async def connect(callback: CallbackQuery, db=None):
+    ok = await service.confirm(callback.data[5:], callback.from_user.id, db)
     await callback.answer()
     await callback.message.edit_text(
         (
@@ -72,33 +73,35 @@ async def connect(callback: CallbackQuery):
     )
 
 
-async def execute(tid, command, arg=""):
+async def execute(tid, command, arg="", db=None):
+    if db is None:
+        async with AsyncSessionLocal.begin() as session:
+            return await execute(tid, command, arg, session)
     try:
-        async with AsyncSessionLocal() as db:
-            user = await service.owner(
-                db, User.telegram_id == tid, command in ("add", "done", "open")
-            )
-            if command == "add":
-                data = DemoTask(title=arg)
-                task = await service.create(db, user, title=data.title)
-                result = f"Создана задача №{task.id}"
-            elif command in ("done", "open"):
-                if not re.fullmatch("[0-9]{1,9}", arg):
-                    return "Укажите номер задачи."
-                task = await service.owned_task(db, user, int(arg))
-                task.is_completed = command == "done"
-                result = "Статус обновлён."
-            else:
-                rows = await service.tasks(db, user)
-                lines = [
-                    f"{'✓' if t.is_completed else '○'} {t.id}. {t.title}"
-                    + (f" · {t.deadline:%d.%m}" if t.deadline else "")
-                    for t in rows
-                    if command == "all" or t.is_completed == (command == "closed")
-                ]
-                return "\n".join(lines) or "Задач нет."
-            await db.commit()
-            return result
+        user = await service.owner(
+            db, User.telegram_id == tid, command in ("add", "done", "open")
+        )
+        db.info["binding"] = [user.session_hash, tid]
+        if command == "add":
+            data = DemoTask(title=arg)
+            task = await service.create(db, user, title=data.title)
+            result = f"Создана задача №{task.id}"
+        elif command in ("done", "open"):
+            if not re.fullmatch("[0-9]{1,9}", arg):
+                return "Укажите номер задачи."
+            task = await service.owned_task(db, user, int(arg))
+            task.is_completed = command == "done"
+            result = "Статус обновлён."
+        else:
+            rows = await service.tasks(db, user)
+            lines = [
+                f"{'✓' if t.is_completed else '○'} {t.id}. {t.title}"
+                + (f" · {t.deadline:%d.%m}" if t.deadline else "")
+                for t in rows
+                if command == "all" or t.is_completed == (command == "closed")
+            ]
+            return "\n".join(lines) or "Задач нет."
+        return result
     except HTTPException as e:
         return "Подключите сессию в TaskSync." if e.status_code == 401 else e.detail
     except ValidationError:
@@ -111,16 +114,16 @@ async def reply(message, result):
 
 
 @router.callback_query(F.data.startswith("button_show_"))
-async def process_show_tasks(callback: CallbackQuery):
+async def process_show_tasks(callback: CallbackQuery, db=None):
     await callback.answer()
     await reply(
         callback.message,
-        await execute(callback.from_user.id, callback.data.split("_")[-1]),
+        await execute(callback.from_user.id, callback.data.split("_")[-1], db=db),
     )
 
 
 @router.message(Command("add", "done", "open", "tasks"))
-async def handle(message: Message):
+async def handle(message: Message, db=None):
     command, _, arg = message.text.partition(" ")
     await reply(
         message,
@@ -128,17 +131,32 @@ async def handle(message: Message):
             message.from_user.id,
             command.split("@")[0][1:].replace("tasks", "all"),
             arg.strip(),
+            db=db,
         ),
     )
 
 
-if __name__ == "__main__":
-    logging.disable(logging.CRITICAL)
+async def poll():
+    if os.getenv("TELEGRAM_MODE") != "polling":
+        raise SystemExit("Local bot requires TELEGRAM_MODE=polling")
     storage = (
         RedisStorage.from_url(os.environ["REDIS_URL"])
         if os.getenv("REDIS_URL")
         else None
     )
-    dp = Dispatcher(storage=storage)
-    dp.include_router(router)
-    dp.run_polling(Bot(os.environ["TOKEN"]))
+    async with Bot(os.environ["TOKEN"]).context() as client:
+        if (await client.get_webhook_info()).url:
+            raise SystemExit("Webhook configured. Polling refused.")
+        dp = Dispatcher(storage=storage)
+        dp.include_router(router)
+        await dp.start_polling(client, close_bot_session=False)
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    try:
+        asyncio.run(poll())
+    except Exception:
+        raise SystemExit(
+            "Polling unavailable. Check configuration and network."
+        ) from None

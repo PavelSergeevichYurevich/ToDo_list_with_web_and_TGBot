@@ -28,6 +28,12 @@ def guest_zone(request: Request):
     raise HTTPException(422, "Неизвестный часовой пояс")
 
 
+def available(request):
+    return configured() and (
+        os.getenv("TELEGRAM_MODE") == "polling" or request.app.state.webhook is not None
+    )
+
+
 async def current(request: Request, db=Depends(get_db)):
     return await svc.owner(
         db,
@@ -68,11 +74,11 @@ def fields(data):
 
 
 @task_router.get("/tasks")
-async def show(user=Depends(current), db=Depends(get_db)):
+async def show(request: Request, user=Depends(current), db=Depends(get_db)):
     rows = await svc.tasks(db, user)
     return {
         "linked": user.telegram_id is not None,
-        "available": configured(),
+        "available": available(request),
         "tasks": [
             {
                 "id": t.id,
@@ -122,8 +128,8 @@ async def reset(zone=Depends(guest_zone), user=Depends(current), db=Depends(get_
 
 
 @task_router.post("/link")
-async def link(user=Depends(current), db=Depends(get_db)):
-    if not configured() or user.telegram_id:
+async def link(request: Request, user=Depends(current), db=Depends(get_db)):
+    if not available(request) or user.telegram_id:
         raise HTTPException(409, "Подключение недоступно")
     code = token_urlsafe(24)
     user.link_hash = svc.digest(code)

@@ -115,9 +115,13 @@ async def tasks(db, user):
     ).all()
 
 
-async def confirm(code, telegram_id):
-    async with AsyncSessionLocal() as db:
-        try:
+async def confirm(code, telegram_id, db=None):
+    if db is None:
+        async with AsyncSessionLocal.begin() as session:
+            return await confirm(code, telegram_id, session)
+    try:
+        # A conflicting Telegram account must not abort the outer receipt.
+        async with db.begin_nested():
             result = await db.execute(
                 update(User)
                 .where(
@@ -128,8 +132,6 @@ async def confirm(code, telegram_id):
                 )
                 .values(telegram_id=telegram_id, link_hash=None, link_until=None)
             )
-            await db.commit()
             return result.rowcount == 1
-        except IntegrityError:
-            await db.rollback()
-            return False
+    except IntegrityError:
+        return False

@@ -274,7 +274,20 @@ run(async () => {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) run(refresh);
   });
+  // Stop background refresh after five idle minutes, even in a visible tab.
+  let activeUntil = Date.now() + 300000;
+  for (const event of ["pointerdown", "keydown", "focus"]) {
+    window.addEventListener(event, () => {
+      activeUntil = Date.now() + 300000;
+    });
+  }
   setInterval(() => {
-    if (!document.hidden && (state.linked || link.open)) run(refresh);
+    if (
+      !document.hidden &&
+      Date.now() < activeUntil &&
+      state.available &&
+      (state.linked || link.open)
+    )
+      run(refresh);
   }, 15000);
 });

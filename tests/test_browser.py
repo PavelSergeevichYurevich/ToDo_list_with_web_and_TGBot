@@ -28,6 +28,7 @@ def server(tmp_path_factory, request):
         COOKIE_SECURE="0",
         BOT_USERNAME="TaskSyncTestBot" if controlled else "",
         TOKEN="",
+        TELEGRAM_MODE="polling" if controlled else "disabled",
     )
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True
@@ -265,7 +266,21 @@ def test_telegram_browser(server, chromium):
     expect(page.locator("#info")).to_contain_text("Telegram подключён")
     expect(generate).to_be_hidden()
     expect(anchor).to_be_hidden()
+    # A linked but idle tab must not keep the free service awake.
+    page.evaluate("""() => {
+      const fetch = window.fetch;
+      window.taskReads = 0;
+      window.fetch = (...args) => {
+        if (args[0] === "/api/tasks") window.taskReads++;
+        return fetch(...args);
+      };
+    }""")
+    page.clock.fast_forward(301000)
+    page.clock.fast_forward(30000)
+    assert page.evaluate("window.taskReads") == 0
     page.click("#link .cancel")
+    with page.expect_response("**/api/tasks"):
+        page.clock.fast_forward(16000)
     page.click("#reset")
     with page.expect_response("**/api/tasks") as refreshed:
         page.click(".danger")

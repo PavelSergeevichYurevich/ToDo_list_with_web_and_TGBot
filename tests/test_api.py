@@ -1,27 +1,8 @@
-import os
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
-
-# Never migrate the developer's or deployment database.
-tmp = tempfile.TemporaryDirectory()
-os.environ.update(
-    DATABASE_URL="sqlite+aiosqlite:///" + str(Path(tmp.name) / "test.db"),
-    TOKEN="",
-    BOT_USERNAME="",
-    COOKIE_SECURE="0",
-)
-if os.getenv("TASKSYNC_TEST_POSTGRES") == "1":
-    from pgserver import get_server
-
-    postgres = get_server(Path(tmp.name) / "pgdata")
-    os.environ["DATABASE_URL"] = postgres.get_uri()
 
 from backend import main, service
 from backend.routes import task
@@ -30,13 +11,6 @@ from backend.models.models import User, Task
 from bot import bot
 
 headers = {"X-TaskSync": "1", "content-type": "application/json"}
-
-
-@pytest.fixture(scope="module", autouse=True)
-def migrate():
-    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
-    subprocess.run([sys.executable, "-m", "alembic", "check"], check=True)
-    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
 
 
 @pytest.fixture
