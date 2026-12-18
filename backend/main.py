@@ -1,42 +1,122 @@
-import os
-from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from dotenv import load_dotenv
-import uvicorn
-from contextlib import asynccontextmanager
-from backend.routes import auth, user, task, web
+from time import monotonic
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
+from backend.database.database import AsyncSessionLocal, engine
+from backend.routes.task import task_router
+from backend.service import cleanup
 
-env_path = Path(__file__).resolve().parent / '.env'
-load_dotenv(dotenv_path=env_path)
-HOST = os.getenv("APP_HOST", "127.0.0.1")
-PORT = int(os.getenv("APP_PORT", 8000))
+
+async def housekeeping():
+    while True:
+        await asyncio.sleep(900)
+        try:
+            await cleanup()
+        except Exception:
+            print("Guest cleanup failed, retrying in 15 minutes")
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    print('Starting server...')
-    yield
-    print('Server stopped')
+async def lifespan(app):
+    await cleanup()
+    worker = asyncio.create_task(housekeeping())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+        await engine.dispose()
 
-app = FastAPI(
-    title='Exam ToDo Project',
-    lifespan=lifespan
-)
 
-# Подключаем роутеры
-app.include_router(auth.auth_router)
-app.include_router(user.user_router)
-app.include_router(task.task_router)
-app.include_router(web.web_router)
+app = FastAPI(title="TaskSync", lifespan=lifespan, openapi_url=None)
+app.include_router(task_router)
+root = Path(__file__).parent
+app.mount("/static", StaticFiles(directory=root / "static"))
+templates = Jinja2Templates(directory=root / "templates")
 
-static_path = Path(__file__).parent.absolute() / "static"
-app.mount("/static", StaticFiles(directory=static_path), name="static")
 
-if __name__ == '__main__':
-    
-    uvicorn.run(
-        'main:app', 
-        port=PORT, 
-        host=HOST, 
-        reload=True
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, error):
+    return JSONResponse({"detail": "Проверьте название, описание и срок задачи."}, 422)
+
+
+@app.get("/")
+async def home(request: Request):
+    return templates.TemplateResponse(request, "index.html")
+
+
+@app.get("/health")
+async def health():
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("SELECT 1"))
+    return {"ok": True}
+
+
+# One Uvicorn worker. Bound both the number of keys and total traffic.
+counts = {}
+window = 0
+
+
+def limited(ip, guest):
+    global window
+    minute = int(monotonic() // 60)
+    if minute != window:
+        counts.clear()
+        window = minute
+    for key, limit in [("global", 3000), (ip, 150)] + (
+        [(("guest", ip), 10), ("guests", 100)] if guest else []
+    ):
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] > limit:
+            return True
+    return False
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    if request.url.path.startswith("/static/") and request.url.path not in {
+        "/static/logo.svg",
+        "/static/css/styles.css",
+        "/static/app.js",
+    }:
+        return JSONResponse({}, 404)
+    if request.url.path.startswith("/api/"):
+        if limited(request.client.host, request.url.path == "/api/guest"):
+            return JSONResponse(
+                {"detail": "Слишком много запросов. Подождите минуту."}, 429
+            )
+        if request.method != "GET":
+            # Browsers cannot set this header cross-origin without CORS preflight.
+            if (
+                request.headers.get("x-tasksync") != "1"
+                or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+            ):
+                return JSONResponse({"detail": "Запрос отклонён"}, 403)
+            if (
+                request.headers.get("content-type", "").split(";")[0]
+                != "application/json"
+            ):
+                return JSONResponse({"detail": "Требуется JSON"}, 415)
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > 8192:
+                    return JSONResponse({"detail": "Запрос слишком большой"}, 413)
+            request._body = bytes(body)  # Replay the bounded stream to FastAPI.
+    response = await call_next(request)
+    response.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+        }
     )
+    return response

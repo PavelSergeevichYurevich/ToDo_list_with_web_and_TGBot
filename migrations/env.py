@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 BASE_DIR = Path(__file__).resolve().parent.parent # Если env.py в backend/migrations/
 sys.path.insert(0, str(BASE_DIR))
 from alembic import context
-from backend.database.database import Base
+from backend.database.database import Base, DATABASE_URL
 from backend.models.models import User, Task
 
 target_metadata = Base.metadata
@@ -19,19 +19,11 @@ target_metadata = Base.metadata
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-DB_PATH = BASE_DIR / "backend" / "tasks.db"
-db_url = f"sqlite+aiosqlite:///{DB_PATH}"
-
-# Перезаписываем URL из alembic.ini на наш правильный путь
-config.set_main_option("sqlalchemy.url", db_url)
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
 
 # add your model's MetaData object here
 # for 'autogenerate' support

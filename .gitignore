@@ -9,3 +9,10 @@ backend/tasks.db
 /.env
 bot/logs.log
 bot/__pycache__
+**/__pycache__/
+*.pyc
+*.db*
+*.log
+.env
+.venv/
+.pytest_cache/

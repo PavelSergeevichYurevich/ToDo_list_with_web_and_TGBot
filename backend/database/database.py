@@ -1,23 +1,29 @@
 import os
 from pathlib import Path
-from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.engine import Engine
+from dotenv import load_dotenv
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncAttrs
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
-BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "tasks.db"
-DATABASE_URL = f"sqlite+aiosqlite:///{DB_PATH}"
 
-@event.listens_for(Engine, "connect")
-def set_sqlite_pragma(dbapi_connection, connection_record):
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.close()
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+DATABASE_URL = (
+    os.getenv("DATABASE_URL") or f"sqlite+aiosqlite:///{ROOT}/backend/demo.db"
+)
+for prefix in ("postgres://", "postgresql://"):
+    if DATABASE_URL.startswith(prefix):
+        DATABASE_URL = DATABASE_URL.replace(prefix, "postgresql+asyncpg://", 1)
 
-engine = create_async_engine(DATABASE_URL, echo=True)
-AsyncSessionLocal = async_sessionmaker(autoflush=False, bind=engine, expire_on_commit=False)
-session = AsyncSessionLocal()
+engine = create_async_engine(DATABASE_URL, pool_pre_ping=True, hide_parameters=True)
+if engine.dialect.name == "sqlite":
 
-class Base(DeclarativeBase):       
+    @event.listens_for(engine.sync_engine, "connect")
+    def set_sqlite_pragma(connection, record):
+        connection.execute("PRAGMA foreign_keys=ON")
+
+
+AsyncSessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
     pass

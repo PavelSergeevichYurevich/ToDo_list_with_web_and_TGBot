@@ -1,19 +1,170 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link href="{{ url_for('static', path='/css/styles.css') }}" rel="stylesheet">
-  <title>Document</title>
-</head>
-<body>
-  <h1 style="text-align: center;">FastAPI</h1>
-  <button onclick="window.location.href='/login/'">Вход</button>
-  <button onclick="window.location.href='/users/'">Посмотреть пользователей</button>
-  <button onclick="window.location.href='/register/'">Регистрация</button>
-
-  <img src={{ url_for('static', path='1.jpg') }} alt="Приветственное изображение">
-
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TaskSync — Мои задачи</title>
+    <link rel="icon" href="/static/logo.svg" />
+    <link rel="stylesheet" href="/static/css/styles.css" />
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="/"
+        ><img src="/static/logo.svg" alt="" width="34" />TaskSync</a
+      >
+      <nav>
+        <small>Рабочее пространство</small>
+        <button data-filter="Все" class="selected">
+          <i data-icon="list"></i>Мои задачи
+        </button>
+        <button data-filter="Сегодня">
+          <i data-icon="calendar"></i>Сегодня<b></b>
+        </button>
+        <button data-filter="Просроченные">
+          <i data-icon="clock"></i>Просроченные<b></b>
+        </button>
+        <button data-filter="Выполненные">
+          <i data-icon="done"></i>Выполненные
+        </button>
+      </nav>
+      <div class="footer">
+        <button id="telegram"><i data-icon="plane"></i>Telegram</button>
+        <button id="reset"><i data-icon="reset"></i>Сбросить демо</button>
+        <div class="profile">
+          <i data-icon="user"></i>
+          <div>Гость<span>Деморежим · 24 часа</span></div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <h1>Мои задачи</h1>
+          <time></time>
+        </div>
+        <button id="add" class="primary">
+          <i data-icon="plus"></i>Новая задача
+        </button>
+      </header>
+      <section class="stats" aria-label="Статистика">
+        <article>
+          <i data-icon="list"></i>
+          <div>Всего задач<strong></strong></div>
+        </article>
+        <article>
+          <i data-icon="clock"></i>
+          <div>Активные<strong></strong></div>
+        </article>
+        <article>
+          <i data-icon="done"></i>
+          <div>Выполненные<strong></strong></div>
+        </article>
+        <article>
+          <i data-icon="alert"></i>
+          <div>Просроченные<strong></strong></div>
+        </article>
+        <article>
+          <svg viewBox="0 0 42 42">
+            <circle cx="21" cy="21" r="17" />
+            <circle id="progress" cx="21" cy="21" r="17" pathLength="100" />
+          </svg>
+          <div>Прогресс<strong></strong></div>
+        </article>
+      </section>
+      <section class="panel">
+        <div class="tools">
+          <div class="tabs">
+            <button data-filter="Все">Все</button
+            ><button data-filter="Активные">Активные</button
+            ><button data-filter="Выполненные">Выполненные</button>
+          </div>
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              id="query"
+              type="search"
+              placeholder="Поиск задач"
+              aria-label="Поиск задач"
+              maxlength="100"
+          /></label>
+        </div>
+        <div class="row heading">
+          <span>Задача</span><span>Срок</span><span>Действия</span>
+        </div>
+        <div id="list"></div>
+        <div id="empty" hidden>
+          <i data-icon="list"></i>
+          <h2></h2>
+          <button class="primary"></button>
+        </div>
+      </section>
+    </main>
+    <template id="row"
+      ><div class="row">
+        <label
+          ><input type="checkbox" /><span
+            ><span class="title"></span><span class="description"></span></span
+        ></label>
+        <span class="date"><i data-icon="calendar"></i><span></span></span>
+        <div class="actions">
+          <button title="Редактировать"><i data-icon="edit"></i></button
+          ><button title="Удалить"><i data-icon="trash"></i></button>
+        </div></div
+    ></template>
+    <dialog id="editor">
+      <form>
+        <h2></h2>
+        <label
+          >Название<input
+            required
+            maxlength="100"
+            name="title"
+            placeholder="Что нужно сделать?"
+            autofocus
+        /></label>
+        <label
+          >Описание<textarea
+            maxlength="500"
+            name="description"
+            rows="3"
+            placeholder="Добавьте подробности"
+          ></textarea>
+        </label>
+        <label
+          >Срок выполнения<input type="date" name="deadline" max="9999-12-31"
+        /></label>
+        <div class="buttons">
+          <button type="button" class="cancel">Отмена</button
+          ><button class="primary">Сохранить</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="confirm">
+      <h2></h2>
+      <p></p>
+      <div class="buttons">
+        <button class="cancel">Отмена</button><button class="danger"></button>
+      </div>
+    </dialog>
+    <dialog id="link">
+      <i data-icon="plane"></i>
+      <h2>Подключение Telegram</h2>
+      <p id="info"></p>
+      <ol>
+        <li>Создайте одноразовую ссылку.</li>
+        <li>Откройте её в Telegram и нажмите «Старт».</li>
+        <li>Подтвердите подключение в чате с ботом.</li>
+      </ol>
+      <p>Ссылка действует 5 минут. Не передавайте её другим людям.</p>
+      <div class="buttons">
+        <button class="cancel">Закрыть</button
+        ><button class="primary" id="generate">Создать ссылку</button
+        ><a class="primary" target="_blank" rel="noopener noreferrer" hidden
+          >Открыть Telegram</a
+        >
+      </div>
+    </dialog>
+    <div id="error" role="alert" hidden></div>
+  </body>
 </html>

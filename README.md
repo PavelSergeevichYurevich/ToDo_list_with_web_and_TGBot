@@ -1,24 +1,23 @@
-markdown
-# 🚀 TaskSync: FastAPI + Aiogram + Redis
+# TaskSync
 
-Комплексное решение для управления задачами, объединяющее мощный бэкенд, интерактивный веб-интерфейс и умного Telegram-бота.
+Демонстрационный менеджер задач на FastAPI и Aiogram. Откройте веб-приложение, чтобы получить собственный список из восьми примеров на 24 часа. Регистрация не нужна. Задачи можно редактировать, искать, фильтровать и отмечать выполненными. Telegram подключается отдельно.
 
-## ✨ Ключевые возможности
-- **Cross-platform Sync:** Общая база данных для Web и Telegram.
-- **Smart Web UI:** Редактирование задач "на лету" (Inline Editing) и асинхронный CRUD.
-- **Secure Auth:** Авторизация по стандарту OAuth2/JWT.
-- **Bot FSM:** Управление состояниями регистрации и фильтрации задач через Redis.
-- **Admin Dashboard:** Интерфейс для мониторинга зарегистрированных пользователей.
+![Список задач в TaskSync](docs/screenshots/1440-main.png)
 
-## 🏗 Архитектура
-- **API:** FastAPI (Asynchronous)
-- **Бот:** Aiogram 3.x
-- **БД:** SQLAlchemy 2.0 + Alembic
-- **Кэш/Состояния:** Redis
-- **Frontend:** Jinja2 + Vanilla JS (ES2026)
+## Быстрый старт
 
-## 🔧 Запуск проекта
-1. Настройте `.env` (TOKEN, SECRET_KEY, DATABASE_URL).
-2. Поднимите Redis: `docker run -d -p 6379:6379 redis`.
-3. Запустите бэкенд: `uvicorn backend.main:app --reload`.
-4. Запустите бота: `python -m bot.bot`.
+Из корня репозитория в ветке `portfolio-demo` на Python 3.12 в Linux или macOS выполните
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m uvicorn backend.main:app --port 8010
+```
+
+Откройте [TaskSync](http://127.0.0.1:8010/). По умолчанию используется новая SQLite-база. Для локальной проверки не нужны Redis, токен или подключение к Telegram. Используйте только вымышленные задачи.
+
+[Архитектура, тесты, Telegram и инструкция размещения](docs/DEMO.md) · [Мобильный экран](docs/screenshots/360-main.png) · [Снимки интерфейса](docs/screenshots)
+
+Версия P02.01 подготовлена к независимой приёмке. Публичное размещение и проверка действующего бота требуют отдельного согласования.
